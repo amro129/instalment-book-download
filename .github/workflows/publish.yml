@@ -1,0 +1,21 @@
+name: Publish app
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/publish.yml"]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      FILE_ID: 1bMGYLFSUEtlQH5oW6hC9U2GZgL5ydFPa
+      SHA256: 73ec58897b51d4be608737951c32424a2e7e5155f2e2e03ac35de69cde4e90c8
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the app file
+        run: |
+          curl -fL --retry 3 -o InstalmentBook.apk "https://drive.usercontent.google.com/download?id=$FILE_ID&export=download&confirm=t"
+          echo "$SHA256  InstalmentBook.apk" | sha256sum -c -
+      - name: Publish it
+        run: gh release create v1.2 InstalmentBook.apk --repo "$GITHUB_REPOSITORY" --target main --title "Instalment Book 1.2" --notes "Instalment Book for Android, version 1.2 (4)." --latest
