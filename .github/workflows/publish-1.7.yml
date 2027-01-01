@@ -1,0 +1,45 @@
+name: Publish app 1.7
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/publish-1.7.yml"]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      FILE_ID: 1AtOuJvw5UwxF_q3K3vUMCTQGbGUXjPSI
+      CERT: d36322218923a8bb798cf504273856731f1eb2891a9af75185e7810ab705fd9c
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the app file
+        run: |
+          curl -fL --retry 3 -o InstalmentBook.apk "https://drive.usercontent.google.com/download?id=$FILE_ID&export=download&confirm=t"
+          gh release download v1.6 --repo "$GITHUB_REPOSITORY" -p InstalmentBook.apk -O old.apk
+          sha256sum *.apk; ls -l *.apk
+      - name: Check it before anything is published
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging InstalmentBook.apk > new.txt
+          "$BT/aapt2" dump badging old.apk > old.txt
+          grep -E "^package|dkVersion|application-label:|debuggable" new.txt
+          grep -q "name='com.amroegypt.ledger' versionCode='9' versionName='1.7'" new.txt
+          if grep -q debuggable new.txt; then echo "Debuggable"; exit 1; fi
+          for f in new old; do grep "uses-permission: name" $f.txt | cut -d"'" -f2 | sort -u > $f.perms; done
+          diff old.perms new.perms || true
+          if comm -13 old.perms new.perms | grep .; then echo "New permission"; exit 1; fi
+          "$BT/apksigner" verify --print-certs InstalmentBook.apk | tee certs.txt
+          grep -q "SHA-256 digest: $CERT" certs.txt
+          unzip -l InstalmentBook.apk | awk '{print $4}' | sort > new.files
+          unzip -l old.apk | awk '{print $4}' | sort > old.files
+          diff old.files new.files | head -80 || true
+          if grep -iE "keystore|\.jks|\.b64|\.env$|\.pem" new.files; then echo "Secret file"; exit 1; fi
+          mkdir x && unzip -q InstalmentBook.apk -d x
+          if grep -rlaE "PRIVATE KEY|AIza[0-9A-Za-z_-]{35}" x; then echo "Secret text"; exit 1; fi
+          for s in wholeMonthDueFor noInstallmentSections last_due_dates.json shouldAskWhichDate "مطلوب الآن" "بدون قسط"; do
+            if grep -qaF "$s" x/*.dex; then echo "found: $s"; else echo "Missing: $s"; exit 1; fi
+          done
+      - name: Publish it
+        run: gh release create v1.7 InstalmentBook.apk --repo "$GITHUB_REPOSITORY" --target main --title "Instalment Book 1.7" --notes "Instalment Book for Android, version 1.7 (9)." --latest
